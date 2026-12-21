@@ -1,0 +1,16 @@
+flowchart TD
+    start([Начало операции]) --> initial[Записать исходное состояние таблицы]
+    initial --> index[Вычислить индекс и выделить ячейку]
+    index --> first[Начать обход цепочки с первого элемента]
+    first --> exists{Есть текущий элемент?}
+    exists -->|Нет| missing[Показать, что ключ не найден]
+    exists -->|Да| compare[Выделить текущий элемент и сравнить ключи]
+    compare --> equal{Ключи совпадают?}
+    equal -->|Нет| nextElement[Перейти к следующему элементу]
+    nextElement --> exists
+    equal -->|Да| operation{Какая операция выбрана?}
+    operation -->|Поиск| found[Показать найденный ключ]
+    operation -->|Удаление| removed[Удалить элемент и показать обновлённую цепочку]
+    missing --> stop([Конец операции])
+    found --> stop
+    removed --> stop

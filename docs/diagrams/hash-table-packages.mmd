@@ -1,0 +1,27 @@
+flowchart TB
+    subgraph ui[Интерфейс FLTK]
+        windows[Главное окно и экраны подсистем]
+    end
+
+    subgraph demo[Демонстрация]
+        session[Управление шагами]
+        table[Хеш-таблица и операции]
+        session -.-> table
+    end
+
+    subgraph theory[Учебный материал]
+        catalog[Загрузка оглавления и страниц]
+        glossary[Словарь и справка]
+    end
+
+    subgraph quiz[Проверка знаний]
+        assessment[Проверка ответов]
+        questions[Загрузка и шифрование банка вопросов]
+        results[Сохранение результатов]
+        assessment -.-> questions
+        assessment -.-> results
+    end
+
+    ui -.-> demo
+    ui -.-> theory
+    ui -.-> quiz

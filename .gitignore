@@ -1,0 +1,13 @@
+/build/
+/out/
+/.vs/
+/legacy-vs/.vs/
+**/Debug/
+**/Release/
+**/x64/
+*.vcxproj.user
+*.suo
+*.pdb
+*.obj
+*.exe
+results.tsv

@@ -1,0 +1,21 @@
+flowchart LR
+    student[Студент]
+    author[Автор вопросов]
+
+    subgraph app[Учебно-демонстрационная программа]
+        theory([Изучить теорию и открыть словарь])
+        demo([Разобрать операцию с хеш-таблицей])
+        test([Пройти тест])
+        help([Открыть справку])
+        connect([Подключить банк вопросов])
+        encrypt([Зашифровать банк вопросов])
+        decrypt([Расшифровать банк вопросов])
+    end
+
+    student --- theory
+    student --- demo
+    student --- test
+    student --- help
+    author --- connect
+    author --- encrypt
+    author --- decrypt

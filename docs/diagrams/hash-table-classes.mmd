@@ -1,0 +1,38 @@
+classDiagram
+    class DemoWindow {
+        <<FLTK>>
+        +render(DemoStep step)
+    }
+
+    class DemoSession {
+        -size_t stepIndex
+        +start(Operation operation, int key)
+        +next()
+        +previous()
+        +restart()
+        +finish()
+        +currentStep() DemoStep
+    }
+
+    class HashTable {
+        -Buckets buckets
+        -indexFor(int key) size_t
+        +execute(Operation operation, int key) OperationTrace
+    }
+
+    class OperationTrace {
+        +StepList steps
+        +OperationResult result
+    }
+
+    class DemoStep {
+        +Buckets snapshot
+        +Highlight highlight
+        +string explanation
+    }
+
+    DemoWindow --> DemoSession : передаёт команды
+    DemoSession *-- HashTable
+    DemoSession *-- OperationTrace
+    HashTable ..> OperationTrace : формирует
+    OperationTrace *-- "1..*" DemoStep

@@ -1,0 +1,119 @@
+id=q01
+type=open
+topics=intro
+difficulty=1
+text=Сколько корзин используется в учебной демонстрации?
+answer=Пять
+answer=5
+
+id=q02
+type=multiple
+topics=hash
+difficulty=1
+text=Какой индекс даёт ключ 12 при делении по модулю 5?
+option=0
+option=1
+option=2
+option=3
+option=4
+correct=3
+hint=Определите остаток от деления 12 на 5.
+
+id=q03
+type=open
+topics=hash
+difficulty=2
+text=Как нормализовать отрицательный остаток для таблицы из пяти корзин?
+answer=((key % 5) + 5) % 5
+
+id=q04
+type=multiple
+topics=collision
+difficulty=1
+text=Какие ключи попадают в одну корзину при размере таблицы 5?
+option=2 и 7
+option=1 и 3
+option=4 и 6
+option=0 и 5
+option=8 и 9
+correct=1,4
+hint=Сравните остатки каждого из двух ключей по модулю 5.
+
+id=q05
+type=open
+topics=collision
+difficulty=2
+text=Что называют коллизией?
+answer=Разные ключи получают одинаковый индекс
+answer=Совпадение индексов у разных ключей
+
+id=q06
+type=multiple
+topics=collision
+difficulty=2
+text=Что хранится в корзине при методе цепочек?
+option=Список элементов с одинаковым индексом
+option=Только один ключ
+option=Номер следующей корзины
+option=Ключи всех остальных корзин
+option=Только последний добавленный ключ
+correct=1
+
+id=q07
+type=open
+topics=collision
+difficulty=3
+text=Почему перед вставкой проверяют цепочку?
+answer=Чтобы не добавлять дубликат ключа
+
+id=q08
+type=multiple
+topics=ops
+difficulty=1
+text=Какие действия выполняются при поиске?
+option=Вычислить индекс и просмотреть соответствующую цепочку
+option=Просмотреть только первую корзину
+option=Перестроить всю таблицу
+option=Просмотреть цепочку следующей ячейки
+option=Увеличить значение ключа на единицу
+correct=1
+
+id=q09
+type=open
+topics=ops
+difficulty=2
+text=Какова средняя сложность операции при равномерном распределении?
+answer=O(1)
+answer=Близка к O(1)
+
+id=q10
+type=multiple
+topics=ops
+difficulty=3
+text=Какова худшая сложность поиска, если все n ключей попали в одну цепочку?
+option=O(1)
+option=O(log n)
+option=O(n)
+option=O(n log n)
+option=O(n²)
+correct=3
+
+id=q11
+type=open
+topics=hash,collision
+difficulty=2
+text=В какую корзину попадает ключ −1 после нормализации?
+answer=4
+
+id=q12
+type=multiple
+topics=ops,collision
+difficulty=2
+text=Что нужно сделать при удалении найденного ключа?
+option=Исключить его из цепочки
+option=Удалить всю корзину
+option=Добавить копию ключа
+option=Удалить соседний элемент
+option=Перенести цепочку в следующую ячейку
+correct=1
+

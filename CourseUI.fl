@@ -1,0 +1,67 @@
+# data file for the Fltk User Interface Designer (fluid)
+version 1.0405
+header_name {.h}
+code_name {.cxx}
+class CourseUI {open} {
+  Function {CourseUI()} {open} {
+    Fl_Window window {label {Хеш-таблица — метод цепочек} xywh {100 80 1000 625} type Double hide} {
+      Fl_Tabs tabs {xywh {12 12 976 563}} {
+        Fl_Group theoryTab {label {Теория} xywh {12 40 976 535} } {
+          Fl_Browser topics { xywh {20 55 232 460} type Hold }
+          Fl_Help_View article { xywh {264 55 716 460}  }
+          Fl_Button prevPage { label {Назад} xywh {264 526 100 32}  }
+          Fl_Button nextPage { label {Далее} xywh {372 526 100 32}  }
+          Fl_Button section { label {Начало раздела} xywh {480 526 156 32}  }
+          Fl_Button contents { label {Оглавление} xywh {644 526 140 32}  }
+          Fl_Button glossary { label {Словарь} xywh {792 526 112 32}  }
+        }
+        Fl_Group demoTab {label {Демонстрация} xywh {12 40 976 535} hide} {
+          Fl_Input key { label {Ключ} xywh {77 62 126 32}  }
+          Fl_Button insert { label {Вставить} xywh {215 62 112 32}  }
+          Fl_Button search { label {Найти} xywh {335 62 112 32}  }
+          Fl_Button remove { label {Удалить} xywh {455 62 112 32}  }
+          Fl_Button demoTheory { label {Теория операции} xywh {782 62 188 32}  }
+          Fl_Browser table { xywh {30 113 940 298} textsize 19 }
+          Fl_Box description { xywh {30 424 940 55} box FLAT_BOX align 148 }
+          Fl_Button restart { label {Сначала} xywh {30 512 125 35}  }
+          Fl_Button previous { label {Назад} xywh {165 512 125 35}  }
+          Fl_Button next { label {Вперёд} xywh {300 512 125 35}  }
+          Fl_Button finish { label {Выполнить} xywh {435 512 145 35}  }
+          Fl_Box step { xywh {750 512 220 35} align 24 }
+        }
+        Fl_Group quizTab {label {Тест} xywh {12 40 976 535} hide} {
+          Fl_Button loadBank { label {Открыть банк…} xywh {30 59 150 31}  }
+          Fl_Button encrypt { label {Зашифровать…} xywh {190 59 150 31}  }
+          Fl_Button decrypt { label {Расшифровать…} xywh {350 59 150 31}  }
+          Fl_Box bankName { xywh {520 59 450 31} align 148 }
+          Fl_Input count { label {Вопросов} xywh {110 103 55 31} type Int }
+          Fl_Choice difficulty { label {Сложность} xywh {260 103 110 31} } {
+            MenuItem {} {label {Минимальная}}
+            MenuItem {} {label {Базовая}}
+            MenuItem {} {label {Повышенная}}
+          }
+          Fl_Input filter { label {Темы} xywh {430 103 154 31}  }
+          Fl_Input minutes { label {Минут} xywh {641 103 55 31} type Int }
+          Fl_Choice mode { xywh {705 103 134 31} } {
+            MenuItem {} {label {Обучающий}}
+            MenuItem {} {label {Контрольный}}
+          }
+          Fl_Button startTest { label {Начать} xywh {849 103 121 31}  }
+          Fl_Output question { xywh {30 152 940 135} type Multiline textsize 16 }
+          Fl_Check_Browser options { xywh {30 299 940 170} textsize 16 }
+          Fl_Input answer { label {Ответ} xywh {87 309 883 34}  }
+          Fl_Button hint { label {Подсказка} xywh {30 484 120 34}  }
+          Fl_Button quizTheory { label {Материал} xywh {160 484 120 34}  }
+          Fl_Button submit { label {Ответить} xywh {290 484 125 34}  }
+          Fl_Box progress { xywh {430 484 540 34} align 148 }
+          Fl_Box feedback { xywh {30 527 940 32} align 148 }
+        }
+      }
+      Fl_Button help {label {Справка} xywh {775 583 100 30}}
+      Fl_Button about {label {О программе} xywh {884 583 104 30}}
+    }
+    Fl_Window helpWindow {label {Справка} xywh {160 120 740 540} type Double hide} {
+      Fl_Help_View helpArticle {xywh {12 12 716 516} resizable}
+    }
+  }
+}

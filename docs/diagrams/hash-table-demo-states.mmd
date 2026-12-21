@@ -1,0 +1,21 @@
+stateDiagram-v2
+    state "Ожидание операции" as Ready
+    state "Исходное состояние" as First
+    state "Промежуточный шаг" as Middle
+    state "Результат операции" as Last
+
+    [*] --> Ready
+    Ready --> First : Запустить операцию
+
+    First --> Middle : Вперёд
+    First --> Last : Выполнить
+
+    Middle --> Middle : Вперёд или Назад [соседний шаг промежуточный]
+    Middle --> First : Назад [предыдущий шаг первый]
+    Middle --> Last : Вперёд [следующий шаг последний]
+    Middle --> First : Сначала
+    Middle --> Last : Выполнить
+
+    Last --> Middle : Назад
+    Last --> First : Сначала
+    Last --> First : Запустить новую операцию
