@@ -2,37 +2,228 @@
 
 #include <windows.h>
 #include <bcrypt.h>
+#include <wincrypt.h>
+
 #include <algorithm>
-#include <climits>
+#include <array>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
 namespace {
-using Handle = BCRYPT_ALG_HANDLE;
-struct Alg { Handle h = nullptr; ~Alg() { if (h) BCryptCloseAlgorithmProvider(h, 0); } };
-struct Key { BCRYPT_KEY_HANDLE h = nullptr; ~Key() { if (h) BCryptDestroyKey(h); } };
-void check(NTSTATUS s) { if (s < 0) throw std::runtime_error("Bank cryptographic operation failed"); }
-std::string b64(const std::vector<unsigned char>& in) {
-    static const char t[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string o; for (size_t i=0;i<in.size();i+=3) { unsigned v=(unsigned)in[i]<<16; if(i+1<in.size())v|=(unsigned)in[i+1]<<8; if(i+2<in.size())v|=in[i+2]; o+=t[(v>>18)&63];o+=t[(v>>12)&63];o+=i+1<in.size()?t[(v>>6)&63]:'=';o+=i+2<in.size()?t[v&63]:'='; } return o;
+constexpr char version[] = "BANK1";
+constexpr std::size_t versionSize = sizeof(version) - 1;
+constexpr ULONG saltSize = 16;
+constexpr ULONG nonceSize = 12;
+constexpr ULONG tagSize = 16;
+constexpr ULONG keySize = 32;
+constexpr ULONGLONG iterations = 200000;
+constexpr std::size_t headerSize = versionSize + saltSize + nonceSize + tagSize;
+using Bytes = std::vector<unsigned char>;
+
+struct Algorithm {
+    BCRYPT_ALG_HANDLE handle = nullptr;
+
+    ~Algorithm()
+    {
+        if (handle) {
+            BCryptCloseAlgorithmProvider(handle, 0);
+        }
+    }
+};
+
+struct Key {
+    BCRYPT_KEY_HANDLE handle = nullptr;
+
+    ~Key()
+    {
+        if (handle) {
+            BCryptDestroyKey(handle);
+        }
+    }
+};
+
+struct KeyBytes {
+    std::array<unsigned char, keySize> bytes{};
+
+    ~KeyBytes()
+    {
+        SecureZeroMemory(bytes.data(), bytes.size());
+    }
+};
+
+struct BankData {
+    std::array<unsigned char, saltSize> salt{};
+    std::array<unsigned char, nonceSize> nonce{};
+    std::array<unsigned char, tagSize> tag{};
+    Bytes ciphertext;
+};
+
+ULONG checkedSize(std::size_t size)
+{
+    if (size > (std::numeric_limits<ULONG>::max)()) {
+        throw std::runtime_error(u8"Файл банка или пароль слишком длинный.");
+    }
+    return static_cast<ULONG>(size);
 }
-std::vector<unsigned char> un64(const std::string& s) {
-    if(s.size()%4) throw std::runtime_error("Invalid bank envelope"); std::vector<unsigned char> o; unsigned acc=0,bits=0; bool pad=false;
-    for(size_t i=0;i<s.size();++i){ unsigned char c=s[i]; if(c=='='){pad=true; if(i<s.size()-2)throw std::runtime_error("Invalid bank envelope");continue;} if(pad)throw std::runtime_error("Invalid bank envelope"); int v=c>='A'&&c<='Z'?c-'A':c>='a'&&c<='z'?c-'a'+26:c>='0'&&c<='9'?c-'0'+52:c=='+'?62:c=='/'?63:-1; if(v<0)throw std::runtime_error("Invalid bank envelope"); acc=(acc<<6)|v;bits+=6;if(bits>=8){bits-=8;o.push_back((acc>>bits)&255);}}
-    return o;
+
+void check(NTSTATUS status, const char* error)
+{
+    if (status < 0) {
+        throw std::runtime_error(error);
+    }
+}
+
+void openAesKey(Algorithm& aes, Key& key, BankData& bank, const std::string& password)
+{
+    Algorithm sha;
+    check(BCryptOpenAlgorithmProvider(&sha.handle, BCRYPT_SHA256_ALGORITHM, nullptr,
+        BCRYPT_ALG_HANDLE_HMAC_FLAG), u8"Не удалось открыть алгоритм вывода ключа.");
+
+    KeyBytes material;
+    auto* passwordBytes = reinterpret_cast<PUCHAR>(const_cast<char*>(password.data()));
+    check(BCryptDeriveKeyPBKDF2(sha.handle, passwordBytes, checkedSize(password.size()),
+        bank.salt.data(), saltSize, iterations, material.bytes.data(), keySize, 0),
+        u8"Не удалось получить ключ из пароля.");
+
+    check(BCryptOpenAlgorithmProvider(&aes.handle, BCRYPT_AES_ALGORITHM, nullptr, 0),
+        u8"Не удалось открыть AES.");
+    wchar_t mode[] = BCRYPT_CHAIN_MODE_GCM;
+    check(BCryptSetProperty(aes.handle, BCRYPT_CHAINING_MODE, reinterpret_cast<PUCHAR>(mode),
+        sizeof(mode), 0), u8"Не удалось настроить режим GCM.");
+    check(BCryptGenerateSymmetricKey(aes.handle, &key.handle, nullptr, 0,
+        material.bytes.data(), keySize, 0), u8"Не удалось создать ключ банка.");
+}
+
+void fillRandom(unsigned char* bytes, ULONG size)
+{
+    check(BCryptGenRandom(nullptr, bytes, size, BCRYPT_USE_SYSTEM_PREFERRED_RNG),
+        u8"Не удалось получить случайные данные для банка.");
+}
+
+std::string toBase64(const Bytes& data)
+{
+    DWORD size = 0;
+    const DWORD options = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
+    if (!CryptBinaryToStringA(data.data(), checkedSize(data.size()), options, nullptr, &size)) {
+        throw std::runtime_error(u8"Не удалось подготовить кодирование банка.");
+    }
+
+    std::string text(size, '\0');
+    if (!CryptBinaryToStringA(data.data(), checkedSize(data.size()), options, &text[0], &size)) {
+        throw std::runtime_error(u8"Не удалось закодировать банк.");
+    }
+    text.resize(size);
+    return text;
+}
+
+Bytes fromBase64(const std::string& text)
+{
+    if (text.empty() || text.find('\0') != std::string::npos) {
+        throw std::runtime_error(u8"Нет зашифрованных данных банка.");
+    }
+    DWORD size = 0;
+    const DWORD options = CRYPT_STRING_BASE64 | CRYPT_STRING_STRICT;
+    if (!CryptStringToBinaryA(text.data(), checkedSize(text.size()), options, nullptr, &size, nullptr, nullptr)) {
+        throw std::runtime_error(u8"Неверное кодирование Base64 в банке.");
+    }
+
+    Bytes data(size);
+    if (!CryptStringToBinaryA(text.data(), checkedSize(text.size()), options, data.data(), &size, nullptr, nullptr)) {
+        throw std::runtime_error(u8"Не удалось декодировать банк.");
+    }
+    data.resize(size);
+    return data;
+}
+
+std::string encodeBank(const BankData& bank)
+{
+    // BANK1 сохраняет порядок байтов старых банков: версия, соль, nonce, тег, шифротекст.
+    Bytes data(version, version + versionSize);
+    data.insert(data.end(), bank.salt.begin(), bank.salt.end());
+    data.insert(data.end(), bank.nonce.begin(), bank.nonce.end());
+    data.insert(data.end(), bank.tag.begin(), bank.tag.end());
+    data.insert(data.end(), bank.ciphertext.begin(), bank.ciphertext.end());
+    return std::string(version) + '\n' + toBase64(data);
+}
+
+BankData decodeBank(const std::string& envelope)
+{
+    const std::size_t lineEnd = envelope.find('\n');
+    if (lineEnd == std::string::npos) {
+        throw std::runtime_error(u8"Отсутствует заголовок BANK1.");
+    }
+    std::string heading = envelope.substr(0, lineEnd);
+    if (!heading.empty() && heading.back() == '\r') {
+        heading.pop_back();
+    }
+    if (heading != version) {
+        throw std::runtime_error(u8"Ожидался файл банка формата BANK1.");
+    }
+    const Bytes data = fromBase64(envelope.substr(lineEnd + 1));
+    if (data.size() < headerSize || !std::equal(data.begin(), data.begin() + versionSize, version)) {
+        throw std::runtime_error(u8"Заголовок зашифрованного банка повреждён.");
+    }
+
+    BankData result;
+    auto current = data.begin() + versionSize;
+    std::copy_n(current, saltSize, result.salt.begin());
+    current += saltSize;
+    std::copy_n(current, nonceSize, result.nonce.begin());
+    current += nonceSize;
+    std::copy_n(current, tagSize, result.tag.begin());
+    current += tagSize;
+    result.ciphertext.assign(current, data.end());
+    return result;
+}
+
+BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO authInfo(BankData& bank)
+{
+    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
+    BCRYPT_INIT_AUTH_MODE_INFO(info);
+    info.pbNonce = bank.nonce.data();
+    info.cbNonce = nonceSize;
+    info.pbTag = bank.tag.data();
+    info.cbTag = tagSize;
+    return info;
 }
 }
-std::string encryptBank(const std::string& plain,const std::string& password) {
-    if(plain.size()>ULONG_MAX||password.size()>ULONG_MAX) throw std::runtime_error("Bank input too large");
-    constexpr ULONG saltN=16, nonceN=12, tagN=16; std::vector<unsigned char> salt(saltN),nonce(nonceN),key(32),cipher(plain.size());
-    check(BCryptGenRandom(nullptr,salt.data(),saltN,BCRYPT_USE_SYSTEM_PREFERRED_RNG)); check(BCryptGenRandom(nullptr,nonce.data(),nonceN,BCRYPT_USE_SYSTEM_PREFERRED_RNG));
-    Alg a; check(BCryptOpenAlgorithmProvider(&a.h,BCRYPT_SHA256_ALGORITHM,nullptr,BCRYPT_ALG_HANDLE_HMAC_FLAG)); check(BCryptDeriveKeyPBKDF2(a.h,(PUCHAR)password.data(),(ULONG)password.size(),salt.data(),saltN,200000,key.data(),(ULONG)key.size(),0));
-    Alg aes; check(BCryptOpenAlgorithmProvider(&aes.h,BCRYPT_AES_ALGORITHM,nullptr,0)); check(BCryptSetProperty(aes.h,BCRYPT_CHAINING_MODE,(PUCHAR)BCRYPT_CHAIN_MODE_GCM,sizeof(BCRYPT_CHAIN_MODE_GCM),0)); Key k; check(BCryptGenerateSymmetricKey(aes.h,&k.h,nullptr,0,key.data(),(ULONG)key.size(),0));
-    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info; BCRYPT_INIT_AUTH_MODE_INFO(info); info.pbNonce=nonce.data();info.cbNonce=nonceN; std::vector<unsigned char>tag(tagN);info.pbTag=tag.data();info.cbTag=tagN; ULONG done=0; check(BCryptEncrypt(k.h,(PUCHAR)plain.data(),(ULONG)plain.size(),&info,nullptr,0,cipher.data(),(ULONG)cipher.size(),&done,0));cipher.resize(done);
-    std::vector<unsigned char> out={'B','A','N','K','1'};out.insert(out.end(),salt.begin(),salt.end());out.insert(out.end(),nonce.begin(),nonce.end());out.insert(out.end(),tag.begin(),tag.end());out.insert(out.end(),cipher.begin(),cipher.end()); return "BANK1\n"+b64(out);
+
+std::string encryptBank(const std::string& plaintext, const std::string& password)
+{
+    const ULONG size = checkedSize(plaintext.size());
+    BankData bank;
+    fillRandom(bank.salt.data(), saltSize);
+    fillRandom(bank.nonce.data(), nonceSize);
+
+    Algorithm aes;
+    Key key;
+    openAesKey(aes, key, bank, password);
+
+    auto info = authInfo(bank);
+    auto* input = reinterpret_cast<PUCHAR>(const_cast<char*>(plaintext.data()));
+    bank.ciphertext.resize(size == 0 ? 1 : size);
+    ULONG written = 0;
+    check(BCryptEncrypt(key.handle, input, size, &info, nullptr, 0,
+        bank.ciphertext.data(), size, &written, 0), u8"Не удалось зашифровать банк.");
+    bank.ciphertext.resize(written);
+    return encodeBank(bank);
 }
-std::string decryptBank(const std::string& env,const std::string& password) {
-    if(env.rfind("BANK1\n",0)!=0)throw std::runtime_error("Invalid bank envelope"); auto d=un64(env.substr(6)); if(d.size()<49||std::string(d.begin(),d.begin()+5)!="BANK1")throw std::runtime_error("Invalid bank envelope");
-    const unsigned char* salt=d.data()+5; const unsigned char* nonce=salt+16; const unsigned char* tag=nonce+12; const unsigned char* c=tag+16; size_t n=d.size()-49; if(n>ULONG_MAX||password.size()>ULONG_MAX)throw std::runtime_error("Bank input too large");
-    std::vector<unsigned char> key(32),plain(n); Alg a;check(BCryptOpenAlgorithmProvider(&a.h,BCRYPT_SHA256_ALGORITHM,nullptr,BCRYPT_ALG_HANDLE_HMAC_FLAG));check(BCryptDeriveKeyPBKDF2(a.h,(PUCHAR)password.data(),(ULONG)password.size(),(PUCHAR)salt,16,200000,key.data(),32,0)); Alg aes;check(BCryptOpenAlgorithmProvider(&aes.h,BCRYPT_AES_ALGORITHM,nullptr,0));check(BCryptSetProperty(aes.h,BCRYPT_CHAINING_MODE,(PUCHAR)BCRYPT_CHAIN_MODE_GCM,sizeof(BCRYPT_CHAIN_MODE_GCM),0));Key k;check(BCryptGenerateSymmetricKey(aes.h,&k.h,nullptr,0,key.data(),32,0));BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;BCRYPT_INIT_AUTH_MODE_INFO(info);info.pbNonce=(PUCHAR)nonce;info.cbNonce=12;info.pbTag=(PUCHAR)tag;info.cbTag=16;ULONG done=0;NTSTATUS st=BCryptDecrypt(k.h,(PUCHAR)c,(ULONG)n,&info,nullptr,0,plain.data(),(ULONG)plain.size(),&done,0);if(st<0)throw std::runtime_error("Bank authentication failed");return std::string(plain.begin(),plain.begin()+done);
+
+std::string decryptBank(const std::string& envelope, const std::string& password)
+{
+    BankData bank = decodeBank(envelope);
+    const ULONG size = checkedSize(bank.ciphertext.size());
+    Algorithm aes;
+    Key key;
+    openAesKey(aes, key, bank, password);
+
+    auto info = authInfo(bank);
+    unsigned char empty = 0;
+    unsigned char* input = size == 0 ? &empty : bank.ciphertext.data();
+    Bytes plaintext(size == 0 ? 1 : size);
+    ULONG written = 0;
+    check(BCryptDecrypt(key.handle, input, size, &info, nullptr, 0,
+        plaintext.data(), size, &written, 0), u8"Неверный пароль или файл банка повреждён.");
+    return std::string(plaintext.begin(), plaintext.begin() + written);
 }

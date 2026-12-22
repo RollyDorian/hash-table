@@ -4,10 +4,11 @@
 
 class DemoSession {
 public:
-    explicit DemoSession(std::size_t bucketCount);
+    explicit DemoSession(int bucketCount);
     bool canStart() const;
     bool canGoBack() const;
     bool canGoForward() const;
+    // Вычисляет трассу один раз и показывает её исходный снимок.
     void start(Operation operation, int key);
     void next();
     void previous();

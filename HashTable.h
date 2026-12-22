@@ -31,15 +31,16 @@ struct OperationTrace {
 
 class HashTable {
 public:
-    explicit HashTable(std::size_t bucketCount);
+    explicit HashTable(int bucketCount);
 
+    // Выполняет операцию с ключом и возвращает снимки для пошагового просмотра.
     OperationTrace execute(Operation operation, int key);
 
 private:
     std::size_t indexFor(int key) const;
     std::size_t traceChain(OperationTrace& trace, std::size_t bucket, int key) const;
     void insertKey(OperationTrace& trace, Highlight bucket, int key);
-    void removeKey(OperationTrace& trace, Highlight element);
+    void removeKey(OperationTrace& trace, std::size_t bucketIndex, int key);
 
     Buckets buckets_;
 };

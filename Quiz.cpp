@@ -1,19 +1,23 @@
 #include "Quiz.h"
 
+#include "Input.h"
+
 #include <algorithm>
-#include <cctype>
 #include <random>
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 std::string trim(const std::string& value)
 {
-    const auto whitespace = [](unsigned char ch) { return std::isspace(ch) != 0; };
-    const auto first = std::find_if_not(value.begin(), value.end(), whitespace);
-    const auto last = std::find_if_not(value.rbegin(), value.rend(), whitespace).base();
-    return first < last ? std::string(first, last) : std::string();
+    constexpr char spaces[] = " \t\r\n\v\f";
+    const std::size_t first = value.find_first_not_of(spaces);
+    if (first == std::string::npos) {
+        return {};
+    }
+    return value.substr(first, value.find_last_not_of(spaces) - first + 1);
 }
 
 std::vector<std::string> splitList(const std::string& value)
@@ -23,19 +27,15 @@ std::vector<std::string> splitList(const std::string& value)
     std::string item;
     while (std::getline(input, item, ',')) {
         item = trim(item);
-        if (item.empty()) throw std::invalid_argument(u8"Пустой элемент списка.");
+        if (item.empty()) {
+            throw std::invalid_argument(u8"Пустой элемент списка.");
+        }
         values.push_back(item);
     }
-    if (values.empty() || value.back() == ',') throw std::invalid_argument(u8"Неполный список.");
+    if (values.empty() || value.back() == ',') {
+        throw std::invalid_argument(u8"Неполный список.");
+    }
     return values;
-}
-
-int number(const std::string& value)
-{
-    std::size_t parsed = 0;
-    const auto result = std::stoi(value, &parsed);
-    if (parsed != value.size()) throw std::invalid_argument(u8"Ожидалось целое число.");
-    return result;
 }
 
 std::string unescape(const std::string& value)
@@ -48,20 +48,37 @@ std::string unescape(const std::string& value)
                 ++i;
                 continue;
             }
-            if (value[i + 1] == '\\') ++i;
+            if (value[i + 1] == '\\') {
+                ++i;
+            }
         }
         result += value[i];
     }
     return result;
 }
 
+QuestionType parseType(const std::string& value)
+{
+    if (value == "open") {
+        return QuestionType::Open;
+    }
+    if (value == "multiple") {
+        return QuestionType::Multiple;
+    }
+    throw std::invalid_argument(u8"Допустимые типы: open и multiple.");
+}
+
 void readField(Question& question, std::set<std::string>& fields, const std::string& line)
 {
-    const auto separator = line.find('=');
-    if (separator == std::string::npos) throw std::invalid_argument(u8"Ожидалась строка поле=значение.");
-    const auto key = trim(line.substr(0, separator));
-    const auto value = trim(line.substr(separator + 1));
-    if (value.empty()) throw std::invalid_argument(u8"Пустое поле: " + key);
+    const std::size_t separator = line.find('=');
+    if (separator == std::string::npos) {
+        throw std::invalid_argument(u8"Ожидалась строка поле=значение.");
+    }
+    const std::string key = trim(line.substr(0, separator));
+    const std::string value = trim(line.substr(separator + 1));
+    if (value.empty()) {
+        throw std::invalid_argument(u8"Пустое поле: " + key);
+    }
     if (key == "answer") {
         question.answers.push_back(unescape(value));
         return;
@@ -70,87 +87,130 @@ void readField(Question& question, std::set<std::string>& fields, const std::str
         question.options.push_back(unescape(value));
         return;
     }
-    if (!fields.insert(key).second) throw std::invalid_argument(u8"Поле повторяется: " + key);
+    if (!fields.insert(key).second) {
+        throw std::invalid_argument(u8"Поле повторяется: " + key);
+    }
 
-    if (key == "id") question.id = value;
-    else if (key == "type") {
-        if (value == "open") question.type = QuestionType::Open;
-        else if (value == "multiple") question.type = QuestionType::Multiple;
-        else throw std::invalid_argument(u8"Допустимые типы: open и multiple.");
-    } else if (key == "topics") question.topics = splitList(value);
-    else if (key == "difficulty") question.difficulty = number(value);
-    else if (key == "text") question.text = unescape(value);
-    else if (key == "hint") question.hint = unescape(value);
-    else if (key == "correct") {
-        for (const auto& item : splitList(value)) question.correct.push_back(number(item));
-    } else throw std::invalid_argument(u8"Неизвестное поле: " + key);
+    if (key == "id") {
+        question.id = value;
+    } else if (key == "type") {
+        question.type = parseType(value);
+    } else if (key == "topics") {
+        question.topics = splitList(value);
+    } else if (key == "difficulty") {
+        question.difficulty = parseInteger(value, 1, 3);
+    } else if (key == "text") {
+        question.text = unescape(value);
+    } else if (key == "hint") {
+        question.hint = unescape(value);
+    } else if (key == "correct") {
+        for (const std::string& item : splitList(value)) {
+            question.correct.push_back(parseInteger(item, 1, 9));
+        }
+    } else {
+        throw std::invalid_argument(u8"Неизвестное поле: " + key);
+    }
 }
 
 void validate(const Question& question, const std::set<std::string>& fields)
 {
-    for (const char* key : {"id", "type", "topics", "difficulty", "text"}) {
-        if (fields.count(key) == 0) throw std::invalid_argument(u8"Пропущено поле: " + std::string(key));
+    for (const char* field : {"id", "type", "topics", "difficulty", "text"}) {
+        if (fields.count(field) == 0) {
+            throw std::invalid_argument(u8"Пропущено поле: " + std::string(field));
+        }
     }
-    if (question.difficulty < 1 || question.difficulty > 3)
-        throw std::invalid_argument(u8"Сложность должна быть от 1 до 3.");
-
     if (question.type == QuestionType::Open) {
-        if (question.answers.empty() || !question.options.empty() || !question.correct.empty())
+        if (question.answers.empty() || !question.options.empty() || !question.correct.empty()) {
             throw std::invalid_argument(u8"Открытому вопросу нужны поля answer.");
+        }
         return;
     }
     if (!question.answers.empty() || question.options.size() < 5
         || question.options.size() > 9 || question.correct.empty()) {
         throw std::invalid_argument(u8"Для выбора нужны 5–9 вариантов и поле correct.");
     }
+
     std::set<int> unique;
     for (const int index : question.correct) {
-        if (index < 1 || index > static_cast<int>(question.options.size()) || !unique.insert(index).second)
+        if (index > static_cast<int>(question.options.size()) || !unique.insert(index).second) {
             throw std::invalid_argument(u8"Некорректный номер правильного ответа.");
+        }
     }
+}
+
+Question parseQuestion(const std::vector<std::string>& lines)
+{
+    Question question{};
+    std::set<std::string> fields;
+    for (const std::string& line : lines) {
+        readField(question, fields, line);
+    }
+    validate(question, fields);
+    return question;
+}
+
+void addQuestion(const std::vector<std::string>& lines, std::vector<Question>& bank, std::set<std::string>& ids)
+{
+    if (lines.empty()) {
+        return;
+    }
+    Question question = parseQuestion(lines);
+    if (!ids.insert(question.id).second) {
+        throw std::invalid_argument(u8"Уже есть вопрос с таким id: " + question.id);
+    }
+    bank.push_back(std::move(question));
+}
+
+bool matchesTopics(const Question& question, const std::vector<std::string>& topics)
+{
+    if (topics.empty()) {
+        return true;
+    }
+    for (const std::string& topic : topics) {
+        if (std::find(question.topics.begin(), question.topics.end(), topic) != question.topics.end()) {
+            return true;
+        }
+    }
+    return false;
 }
 }
 
 std::vector<Question> parseQuestions(const std::string& input)
 {
-    const auto bom = input.compare(0, 3, "\xef\xbb\xbf") == 0 ? 3 : 0;
-    std::istringstream stream(input.substr(bom));
-    std::vector<Question> result;
+    const std::size_t beginning = input.compare(0, 3, "\xef\xbb\xbf") == 0 ? 3 : 0;
+    std::istringstream stream(input.substr(beginning));
+    std::vector<Question> bank;
     std::set<std::string> ids;
-    std::set<std::string> fields;
-    Question current{};
-    bool hasFields = false;
-    auto finish = [&] {
-        if (!hasFields) return;
-        validate(current, fields);
-        if (!ids.insert(current.id).second) throw std::invalid_argument(u8"Уже есть вопрос с таким id: " + current.id);
-        result.push_back(std::move(current));
-        current = Question{};
-        fields.clear();
-        hasFields = false;
-    };
+    std::vector<std::string> lines;
     std::string line;
     while (std::getline(stream, line)) {
-        if (trim(line).empty()) finish();
-        else {
-            hasFields = true;
-            readField(current, fields, line);
+        if (trim(line).empty()) {
+            addQuestion(lines, bank, ids);
+            lines.clear();
+        } else {
+            lines.push_back(line);
         }
     }
-    finish();
-    if (result.empty()) throw std::invalid_argument(u8"Банк вопросов пуст.");
-    return result;
+    addQuestion(lines, bank, ids);
+    if (bank.empty()) {
+        throw std::invalid_argument(u8"Банк вопросов пуст.");
+    }
+    return bank;
 }
 
 bool isCorrect(const Question& question, const std::string& answer, const std::vector<int>& selected)
 {
     if (question.type == QuestionType::Open) {
-        const auto value = trim(answer);
-        return std::any_of(question.answers.begin(), question.answers.end(),
-            [&value](const std::string& accepted) { return trim(accepted) == value; });
+        const std::string value = trim(answer);
+        for (const std::string& accepted : question.answers) {
+            if (trim(accepted) == value) {
+                return true;
+            }
+        }
+        return false;
     }
-    auto actual = selected;
-    auto expected = question.correct;
+    std::vector<int> actual = selected;
+    std::vector<int> expected = question.correct;
     std::sort(actual.begin(), actual.end());
     std::sort(expected.begin(), expected.end());
     return actual == expected;
@@ -159,18 +219,93 @@ bool isCorrect(const Question& question, const std::string& answer, const std::v
 std::vector<Question> selectQuestions(const std::vector<Question>& questions,
     const std::string& topics, int maxDifficulty, std::size_t count)
 {
-    const auto filter = trim(topics);
-    const auto wanted = filter.empty() ? std::vector<std::string>{} : splitList(filter);
+    const std::string filter = trim(topics);
+    std::vector<std::string> wanted;
+    if (!filter.empty()) {
+        wanted = splitList(filter);
+    }
+
     std::vector<Question> result;
-    for (const auto& question : questions) {
-        if (question.difficulty > maxDifficulty) continue;
-        const auto matches = [&question](const std::string& topic) {
-            return std::find(question.topics.begin(), question.topics.end(), topic) != question.topics.end();
-        };
-        if (wanted.empty() || std::any_of(wanted.begin(), wanted.end(), matches)) result.push_back(question);
+    for (const Question& question : questions) {
+        if (question.difficulty <= maxDifficulty && matchesTopics(question, wanted)) {
+            result.push_back(question);
+        }
     }
     std::mt19937 random(std::random_device{}());
     std::shuffle(result.begin(), result.end(), random);
-    if (result.size() > count) result.resize(count);
+    if (result.size() > count) {
+        result.resize(count);
+    }
     return result;
+}
+
+void QuizSession::start(std::vector<Question> questions, bool control)
+{
+    questions_ = std::move(questions);
+    correctCount_ = 0;
+    answeredCount_ = 0;
+    control_ = control;
+    active_ = !questions_.empty();
+}
+
+const Question& QuizSession::currentQuestion() const
+{
+    if (!active_) {
+        throw std::logic_error(u8"Нет активного вопроса.");
+    }
+    return questions_.at(answeredCount_);
+}
+
+AnswerStatus QuizSession::submit(const std::string& answer, const std::vector<int>& selected)
+{
+    const Question& question = currentQuestion();
+    if ((question.type == QuestionType::Open && trim(answer).empty())
+        || (question.type == QuestionType::Multiple && selected.empty())) {
+        return AnswerStatus::Empty;
+    }
+
+    const bool correct = isCorrect(question, answer, selected);
+    if (correct) {
+        ++correctCount_;
+    }
+    ++answeredCount_;
+    if (answeredCount_ == questions_.size()) {
+        finish();
+    }
+    return correct ? AnswerStatus::Correct : AnswerStatus::Incorrect;
+}
+
+bool QuizSession::active() const
+{
+    return active_;
+}
+
+bool QuizSession::canUseTheory() const
+{
+    return active_ && !control_;
+}
+
+bool QuizSession::isControl() const
+{
+    return control_;
+}
+
+std::size_t QuizSession::answeredCount() const
+{
+    return answeredCount_;
+}
+
+std::size_t QuizSession::totalCount() const
+{
+    return questions_.size();
+}
+
+std::size_t QuizSession::correctCount() const
+{
+    return correctCount_;
+}
+
+void QuizSession::finish()
+{
+    active_ = false;
 }
