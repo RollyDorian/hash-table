@@ -1,29 +1,36 @@
 #include "HashTable.h"
 
-#include <iterator>
+#include <algorithm>
 #include <stdexcept>
 
-HashTable::HashTable(std::size_t bucketCount) : buckets_(bucketCount)
+HashTable::HashTable(int bucketCount)
 {
-    if (bucketCount == 0) {
-        throw std::invalid_argument("Bucket count must be positive");
+    if (bucketCount <= 0) {
+        throw std::invalid_argument(u8"Число корзин должно быть положительным.");
     }
+    buckets_.resize(static_cast<std::size_t>(bucketCount));
 }
 
 std::size_t HashTable::indexFor(int key) const
 {
-    const auto count = static_cast<Buckets::difference_type>(buckets_.size());
-    const auto remainder = key % count;
-    return static_cast<std::size_t>(remainder < 0 ? remainder + count : remainder);
+    const int count = static_cast<int>(buckets_.size());
+    int remainder = key % count;
+    if (remainder < 0) {
+        remainder += count;
+    }
+    return static_cast<std::size_t>(remainder);
 }
 
-std::size_t HashTable::traceChain(OperationTrace& trace, std::size_t bucket, int key) const
+std::size_t HashTable::traceChain(OperationTrace& trace, std::size_t bucketIndex, int key) const
 {
+    // Если совпадения нет, позиция в конце обхода равна длине цепочки.
     std::size_t position = 0;
-    for (const int current : buckets_[bucket]) {
-        trace.steps.push_back({buckets_, {Highlight::Kind::Element, bucket, position},
-            u8"Сравниваем " + std::to_string(key) + u8" и " + std::to_string(current)});
-        if (current == key) {
+    for (const int currentKey : buckets_[bucketIndex]) {
+        const Highlight element{Highlight::Kind::Element, bucketIndex, position};
+        const std::string explanation = u8"Сравниваем " + std::to_string(key)
+            + u8" и " + std::to_string(currentKey);
+        trace.steps.push_back({buckets_, element, explanation});
+        if (currentKey == key) {
             break;
         }
         ++position;
@@ -33,60 +40,65 @@ std::size_t HashTable::traceChain(OperationTrace& trace, std::size_t bucket, int
 
 void HashTable::insertKey(OperationTrace& trace, Highlight bucket, int key)
 {
+    // Подготавливаем финальный снимок до применения изменения к таблице.
     Buckets updated = buckets_;
-    auto& chain = updated[bucket.bucket];
+    std::list<int>& chain = updated[bucket.bucket];
     chain.push_back(key);
-    const auto inserted = Highlight{Highlight::Kind::Element, bucket.bucket, chain.size() - 1};
-    trace.steps.push_back({updated, inserted, u8"Добавляем ключ в конец цепочки"});
-    trace.result = OperationResult::Inserted;
+    const Highlight inserted{Highlight::Kind::Element, bucket.bucket, chain.size() - 1};
+    trace.steps.push_back({updated, inserted, u8"Добавляем ключ в конец цепочки."});
     buckets_.swap(updated);
+    trace.result = OperationResult::Inserted;
 }
 
-void HashTable::removeKey(OperationTrace& trace, Highlight element)
+void HashTable::removeKey(OperationTrace& trace, std::size_t bucketIndex, int key)
 {
     Buckets updated = buckets_;
-    auto& chain = updated[element.bucket];
-    const auto position = static_cast<std::list<int>::difference_type>(element.element);
-    chain.erase(std::next(chain.begin(), position));
-    const auto bucket = Highlight{Highlight::Kind::Bucket, element.bucket};
-    trace.steps.push_back({updated, bucket, u8"Удаляем ключ из цепочки"});
-    trace.result = OperationResult::Removed;
+    std::list<int>& chain = updated[bucketIndex];
+    const auto element = std::find(chain.begin(), chain.end(), key);
+    chain.erase(element);
+    const Highlight bucket{Highlight::Kind::Bucket, bucketIndex};
+    trace.steps.push_back({updated, bucket, u8"Удаляем ключ из цепочки."});
     buckets_.swap(updated);
+    trace.result = OperationResult::Removed;
 }
 
 OperationTrace HashTable::execute(Operation operation, int key)
 {
     OperationTrace trace;
-    trace.steps.push_back({buckets_, {}, u8"Исходное состояние таблицы"});
+    trace.steps.push_back({buckets_, {}, u8"Исходное состояние таблицы."});
 
-    const auto index = indexFor(key);
-    const auto bucket = Highlight{Highlight::Kind::Bucket, index};
-    trace.steps.push_back({buckets_, bucket, u8"Делим " + std::to_string(key) +
-        u8" на " + std::to_string(buckets_.size()) +
-        u8" и приводим остаток к индексу ячейки: " + std::to_string(index)});
+    const int bucketCount = static_cast<int>(buckets_.size());
+    const int remainder = key % bucketCount;
+    const std::size_t bucketIndex = indexFor(key);
+    const Highlight bucket{Highlight::Kind::Bucket, bucketIndex};
+    std::string calculation = std::to_string(key) + " % " + std::to_string(bucketCount)
+        + " = " + std::to_string(remainder);
+    if (remainder < 0) {
+        calculation += u8". Прибавляем " + std::to_string(bucketCount);
+    }
+    calculation += u8". Индекс корзины: " + std::to_string(bucketIndex) + '.';
+    trace.steps.push_back({buckets_, bucket, calculation});
 
-    if (operation == Operation::Insert && !buckets_[index].empty() && buckets_[index].front() != key) {
-        trace.steps.push_back({buckets_, bucket, u8"Коллизия: разные ключи попали в одну ячейку"});
+    const std::list<int>& chain = buckets_[bucketIndex];
+    if (operation == Operation::Insert && !chain.empty() && chain.front() != key) {
+        trace.steps.push_back({buckets_, bucket, u8"Коллизия: разные ключи попали в одну корзину."});
     }
 
-    const auto position = traceChain(trace, index, key);
-    const auto element = Highlight{Highlight::Kind::Element, index, position};
-    const bool found = position < buckets_[index].size();
-
-    if (operation == Operation::Insert) {
-        if (found) {
-            trace.steps.push_back({buckets_, element, u8"Ключ уже есть в таблице"});
-            trace.result = OperationResult::Duplicate;
-        } else {
-            insertKey(trace, bucket, key);
-        }
+    const std::size_t position = traceChain(trace, bucketIndex, key);
+    const bool found = position < chain.size();
+    const Highlight element{Highlight::Kind::Element, bucketIndex, position};
+    if (operation == Operation::Insert && !found) {
+        insertKey(trace, bucket, key);
     } else if (!found) {
-        trace.steps.push_back({buckets_, bucket, u8"Ключ не найден"});
+        trace.steps.push_back({buckets_, bucket, u8"Ключ не найден."});
         trace.result = OperationResult::NotFound;
     } else if (operation == Operation::Remove) {
-        removeKey(trace, element);
+        removeKey(trace, bucketIndex, key);
+    } else if (operation == Operation::Insert) {
+        trace.steps.push_back({buckets_, element, u8"Ключ уже есть в таблице."});
+        trace.result = OperationResult::Duplicate;
     } else {
-        trace.steps.push_back({buckets_, element, u8"Ключ найден"});
+        trace.steps.push_back({buckets_, element, u8"Ключ найден."});
         trace.result = OperationResult::Found;
     }
     return trace;

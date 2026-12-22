@@ -1,6 +1,9 @@
 flowchart TB
+    entry[main.cpp]
     subgraph ui[Интерфейс FLTK]
-        windows[Главное окно и экраны подсистем]
+        windows[App и AppQuiz]
+        form[CourseUI.fl]
+        windows -.-> form
     end
 
     subgraph demo[Демонстрация]
@@ -10,18 +13,20 @@ flowchart TB
     end
 
     subgraph theory[Учебный материал]
-        catalog[Загрузка оглавления и страниц]
-        glossary[Словарь и справка]
+        catalog[Theory и каталог страниц]
     end
 
     subgraph quiz[Проверка знаний]
-        assessment[Проверка ответов]
-        questions[Загрузка и шифрование банка вопросов]
-        results[Сохранение результатов]
+        assessment[QuizSession]
+        questions[Разбор вопросов и отбор]
         assessment -.-> questions
-        assessment -.-> results
     end
+    files[FileUtils — ресурсы и журнал]
+    bank[Bank — шифрование и расшифровка]
 
+    entry --> ui
     ui -.-> demo
     ui -.-> theory
     ui -.-> quiz
+    ui -.-> files
+    ui -.-> bank

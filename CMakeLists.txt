@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.24)
 project(HashTableCourse LANGUAGES CXX)
 
+set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
 include(FetchContent)
 find_package(FLTK 1.4 CONFIG QUIET)
 if(NOT FLTK_FOUND)
@@ -22,21 +26,22 @@ add_custom_command(
     DEPENDS "${layout}" fltk::fluid-cmd
     VERBATIM)
 
-add_executable(HashTableCourse WIN32 App.cpp DemoSession.cpp HashTable.cpp Quiz.cpp Bank.cpp
+add_library(CourseCore STATIC HashTable.cpp DemoSession.cpp Quiz.cpp Bank.cpp FileUtils.cpp Input.cpp Theory.cpp)
+target_include_directories(CourseCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(CourseCore PRIVATE bcrypt crypt32)
+
+add_executable(HashTableCourse WIN32 main.cpp App.cpp AppQuiz.cpp
     "${generated}/CourseUI.cxx" "${generated}/CourseUI.h")
-set_target_properties(HashTableCourse PROPERTIES
-    CXX_STANDARD 14 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/app")
+set_target_properties(HashTableCourse PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/app")
 target_include_directories(HashTableCourse PRIVATE "${generated}")
-target_link_libraries(HashTableCourse PRIVATE fltk::fltk bcrypt crypt32)
+target_link_libraries(HashTableCourse PRIVATE CourseCore fltk::fltk)
+
+add_executable(CourseBankTool BankTool.cpp)
+target_link_libraries(CourseBankTool PRIVATE CourseCore)
 if(MSVC)
-    target_compile_options(HashTableCourse PRIVATE /utf-8 /W4)
-endif()
-add_executable(CourseBankTool BankTool.cpp Bank.cpp Quiz.cpp)
-set_target_properties(CourseBankTool PROPERTIES CXX_STANDARD 14 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
-target_link_libraries(CourseBankTool PRIVATE bcrypt crypt32)
-if(MSVC)
-    target_compile_options(CourseBankTool PRIVATE /utf-8 /W4)
+    foreach(target CourseCore HashTableCourse CourseBankTool)
+        target_compile_options(${target} PRIVATE /utf-8 /W4)
+    endforeach()
 endif()
 
 set(questions "${CMAKE_CURRENT_BINARY_DIR}/questions.bank")
@@ -52,16 +57,16 @@ add_dependencies(HashTableCourse CourseAssets)
 install(TARGETS HashTableCourse RUNTIME DESTINATION .)
 install(DIRECTORY data/theory DESTINATION data)
 install(FILES "${questions}" DESTINATION data)
+install(FILES docs/licenses/FLTK.txt DESTINATION licenses)
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(CourseTests tests/CoreTests.cpp DemoSession.cpp HashTable.cpp Quiz.cpp Bank.cpp)
-    set_target_properties(CourseTests PROPERTIES CXX_STANDARD 14 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
-    target_include_directories(CourseTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(CourseTests PRIVATE bcrypt crypt32)
+    add_executable(CourseTests tests/CoreTests.cpp)
+    target_link_libraries(CourseTests PRIVATE CourseCore)
     if(MSVC)
         target_compile_options(CourseTests PRIVATE /utf-8 /W4)
     endif()
-    add_test(NAME CourseCore COMMAND CourseTests "${CMAKE_CURRENT_SOURCE_DIR}/data/questions.txt")
+    add_test(NAME CourseCore COMMAND CourseTests "${CMAKE_CURRENT_SOURCE_DIR}/data/questions.txt"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/baseline.bank")
 endif()
 set(CPACK_GENERATOR ZIP)
 set(CPACK_PACKAGE_NAME HashTableCourse)

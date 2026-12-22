@@ -1,7 +1,7 @@
 classDiagram
-    class DemoWindow {
-        <<FLTK>>
-        +render(DemoStep step)
+    class App {
+        -renderDemo()
+        -renderQuestion()
     }
 
     class DemoSession {
@@ -31,8 +31,23 @@ classDiagram
         +string explanation
     }
 
-    DemoWindow --> DemoSession : передаёт команды
+    class QuizSession {
+        +start(questions, control)
+        +currentQuestion() Question
+        +submit(answer, selected) AnswerStatus
+        +finish()
+    }
+
+    class Theory {
+        +page(index) TheoryPage
+        +firstPage(topic) size_t
+    }
+
+    App *-- DemoSession
+    App *-- QuizSession
+    App *-- Theory
     DemoSession *-- HashTable
-    DemoSession *-- OperationTrace
+    DemoSession *-- "1..*" DemoStep : хранит снимки
+    DemoSession ..> OperationTrace : получает при запуске
     HashTable ..> OperationTrace : формирует
     OperationTrace *-- "1..*" DemoStep
