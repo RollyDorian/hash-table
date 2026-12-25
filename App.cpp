@@ -23,15 +23,15 @@ std::string bucketLine(const DemoStep& step, std::size_t bucketIndex)
     line += "[" + std::to_string(bucketIndex) + "]    ";
 
     std::size_t position = 0;
-    for (const int key : step.snapshot[bucketIndex]) {
+    for (const Key& key : step.snapshot[bucketIndex]) {
         if (position > 0) {
             line += AppSettings::chainArrow;
         }
         if (highlightBucket && step.highlight.kind == Highlight::Kind::Element
             && position == step.highlight.element) {
-            line += "[" + std::to_string(key) + "]";
+            line += "[" + key.label() + "]";
         } else {
-            line += std::to_string(key);
+            line += key.label();
         }
         ++position;
     }
@@ -55,7 +55,7 @@ App::App()
     : dataDirectory_(Files::dataDirectory()),
       theoryDirectory_(dataDirectory_ + "theory/"),
       theory_(Files::read(theoryDirectory_ + "contents.tsv")),
-      demo_(AppSettings::bucketCount)
+      demo_(AppSettings::initialBucketCount)
 {
     setupCallbacks();
     setupControls();
@@ -101,7 +101,8 @@ void App::setupControls()
     const std::string count = std::to_string(AppSettings::initialQuestionCount);
     ui_.count->value(count.c_str());
     ui_.minutes->value("0");
-    ui_.key->tooltip(u8"Введите целый ключ.");
+    ui_.keyType->value(0);
+    ui_.key->tooltip(u8"Введите ключ выбранного типа: 2, 1,25 или слово.");
     ui_.filter->tooltip(u8"Идентификаторы разделов через запятую. Пустое поле включает все темы.");
     ui_.minutes->tooltip(u8"0 — без ограничения времени.");
     ui_.answer->hide();
@@ -199,7 +200,7 @@ bool App::handleDemo(Fl_Widget* widget)
         } else {
             operation = Operation::Remove;
         }
-        const int key = parseInteger(ui_.key->value(), AppSettings::minimumKey, AppSettings::maximumKey);
+        const Key key = parseKey(ui_.key->value(), static_cast<KeyType>(ui_.keyType->value()));
         demo_.start(operation, key);
     } else {
         return false;
@@ -280,10 +281,18 @@ void App::renderDemo()
 {
     const DemoStep& step = demo_.currentStep();
     ui_.table->clear();
+    std::size_t keys = 0;
     for (std::size_t index = 0; index < step.snapshot.size(); ++index) {
         const std::string line = bucketLine(step, index);
         ui_.table->add(line.c_str());
+        keys += step.snapshot[index].size();
     }
+    if (step.highlight.kind != Highlight::Kind::None) {
+        ui_.table->middleline(static_cast<int>(step.highlight.bucket + 1));
+    }
+    const std::string statistics = u8"Корзин: " + std::to_string(step.snapshot.size())
+        + u8"    Ключей: " + std::to_string(keys);
+    ui_.tableStats->copy_label(statistics.c_str());
     ui_.description->copy_label(step.explanation.c_str());
     const std::string progress = u8"Шаг " + std::to_string(demo_.stepNumber())
         + " / " + std::to_string(demo_.stepCount());

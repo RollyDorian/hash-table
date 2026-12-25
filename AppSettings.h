@@ -3,7 +3,7 @@
 #include <climits>
 
 namespace AppSettings {
-constexpr int bucketCount = 5;
+constexpr int initialBucketCount = 5;
 constexpr int minimumKey = INT_MIN;
 constexpr int maximumKey = INT_MAX;
 

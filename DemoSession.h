@@ -9,7 +9,7 @@ public:
     bool canGoBack() const;
     bool canGoForward() const;
     // Вычисляет трассу один раз и показывает её исходный снимок.
-    void start(Operation operation, int key);
+    void start(Operation operation, const Key& key);
     void next();
     void previous();
     void restart();

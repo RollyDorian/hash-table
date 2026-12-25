@@ -16,13 +16,19 @@ class CourseUI {open} {
           Fl_Button glossary { label {Словарь} xywh {792 526 112 32}  }
         }
         Fl_Group demoTab {label {Демонстрация} xywh {12 40 976 535} hide} {
-          Fl_Input key { label {Ключ} xywh {77 62 126 32}  }
-          Fl_Button insert { label {Вставить} xywh {215 62 112 32}  }
-          Fl_Button search { label {Найти} xywh {335 62 112 32}  }
-          Fl_Button remove { label {Удалить} xywh {455 62 112 32}  }
+          Fl_Choice keyType { label {Тип} xywh {71 62 135 32} } {
+            MenuItem {} {label {Целое}}
+            MenuItem {} {label {Дробное}}
+            MenuItem {} {label {Строка}}
+          }
+          Fl_Input key { label {Ключ} xywh {265 62 181 32} }
+          Fl_Button insert { label {Вставить} xywh {459 62 98 32} }
+          Fl_Button search { label {Найти} xywh {565 62 98 32} }
+          Fl_Button remove { label {Удалить} xywh {671 62 98 32} }
           Fl_Button demoTheory { label {Теория операции} xywh {782 62 188 32}  }
           Fl_Browser table { xywh {30 113 940 298} textsize 19 }
           Fl_Box description { xywh {30 424 940 55} box FLAT_BOX align 148 }
+          Fl_Box tableStats { xywh {30 480 500 25} align 148 }
           Fl_Button restart { label {Сначала} xywh {30 512 125 35}  }
           Fl_Button previous { label {Назад} xywh {165 512 125 35}  }
           Fl_Button next { label {Вперёд} xywh {300 512 125 35}  }

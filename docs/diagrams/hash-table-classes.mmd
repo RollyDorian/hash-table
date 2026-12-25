@@ -6,7 +6,7 @@ classDiagram
 
     class DemoSession {
         -size_t stepIndex
-        +start(Operation operation, int key)
+        +start(Operation operation, Key key)
         +next()
         +previous()
         +restart()
@@ -16,8 +16,16 @@ classDiagram
 
     class HashTable {
         -Buckets buckets
-        -indexFor(int key) size_t
-        +execute(Operation operation, int key) OperationTrace
+        -size_t keyCount
+        -indexFor(Key key, size_t bucketCount) size_t
+        +execute(Operation operation, Key key) OperationTrace
+    }
+
+    class Key {
+        -KeyType type
+        -int number
+        -string text
+        +label() string
     }
 
     class OperationTrace {
@@ -47,6 +55,7 @@ classDiagram
     App *-- QuizSession
     App *-- Theory
     DemoSession *-- HashTable
+    HashTable *-- "0..*" Key : хранит в цепочках
     DemoSession *-- "1..*" DemoStep : хранит снимки
     DemoSession ..> OperationTrace : получает при запуске
     HashTable ..> OperationTrace : формирует
