@@ -5,7 +5,7 @@
 DemoSession::DemoSession(int bucketCount) : table_(bucketCount)
 {
     steps_.push_back({Buckets(static_cast<std::size_t>(bucketCount)), {},
-        u8"Введите целый ключ и выберите операцию."});
+        u8"Выберите тип ключа, введите значение и выберите операцию."});
 }
 
 bool DemoSession::canStart() const
@@ -23,7 +23,7 @@ bool DemoSession::canGoForward() const
     return stepIndex_ < steps_.size() - 1;
 }
 
-void DemoSession::start(Operation operation, int key)
+void DemoSession::start(Operation operation, const Key& key)
 {
     if (!canStart()) {
         return;

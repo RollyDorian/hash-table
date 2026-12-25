@@ -64,7 +64,7 @@ void testDemo()
     demo.finish();
     demo.next();
     require(demo.stepNumber() == demo.stepCount(), "next after final step");
-    require(demo.currentStep().snapshot[2] == std::list<int>({2, 7}), "collision chain");
+    require(demo.currentStep().snapshot[2] == std::list<Key>({2, 7}), "collision chain");
     require(demo.currentStep().snapshot[4].empty(), "blocked operation modified real table");
 
     demo.start(Operation::Search, 7);
@@ -72,7 +72,7 @@ void testDemo()
     require(demo.currentStep().highlight.element == 1, "second key found");
     demo.start(Operation::Remove, 2);
     demo.finish();
-    require(demo.currentStep().snapshot[2] == std::list<int>({7}), "remove chain head");
+    require(demo.currentStep().snapshot[2] == std::list<Key>{Key(7)}, "remove chain head");
 }
 
 void testHashTable()
@@ -85,7 +85,7 @@ void testHashTable()
     const OperationTrace negative = table.execute(Operation::Insert, -3);
     require(negative.steps[1].highlight.bucket == 2, "negative index");
     require(negative.steps[1].explanation.find("-3 % 5") != std::string::npos, "negative calculation");
-    require(negative.steps.back().snapshot[2] == std::list<int>({2, 7, -3}), "three colliding keys");
+    require(negative.steps.back().snapshot[2] == std::list<Key>({2, 7, -3}), "three colliding keys");
 
     for (const int key : {INT_MIN, INT_MAX, 0}) {
         const OperationTrace trace = table.execute(Operation::Search, key);
@@ -96,11 +96,60 @@ void testHashTable()
     require(found.result == OperationResult::Found && found.steps.size() == 5, "search comparisons");
     const OperationTrace missing = table.execute(Operation::Search, 12);
     require(missing.result == OperationResult::NotFound && missing.steps.size() == 6, "missing comparisons");
-    require(table.execute(Operation::Remove, 12).steps.back().snapshot[2] == std::list<int>({2, 7, -3}),
+    require(table.execute(Operation::Remove, 12).steps.back().snapshot[2] == std::list<Key>({2, 7, -3}),
         "missing removal changed chain");
-    require(table.execute(Operation::Remove, 7).steps.back().snapshot[2] == std::list<int>({2, -3}), "remove middle");
-    require(table.execute(Operation::Remove, -3).steps.back().snapshot[2] == std::list<int>({2}), "remove tail");
+    require(table.execute(Operation::Remove, 7).steps.back().snapshot[2] == std::list<Key>({2, -3}), "remove middle");
+    require(table.execute(Operation::Remove, -3).steps.back().snapshot[2] == std::list<Key>{Key(2)}, "remove tail");
     require(table.execute(Operation::Remove, 2).steps.back().snapshot[2].empty(), "remove only key");
+}
+
+void testTypedKeysAndGrowth()
+{
+    const Key decimal = parseKey(" +002,500 ", KeyType::Decimal);
+    const Key sameDecimal = parseKey("2.50", KeyType::Decimal);
+    const Key text = parseKey("2", KeyType::Text);
+    const Key wholeDecimal = parseKey("2.0", KeyType::Decimal);
+    const Key russian = parseKey(u8"учебный ключ", KeyType::Text);
+    require(decimal == sameDecimal && decimal.label() == "2.5", "normalizing decimal");
+    require(parseKey("-0,000", KeyType::Decimal) == parseKey("0", KeyType::Decimal), "signed zero");
+    require(parseKey("-.25", KeyType::Decimal).label() == "-0.25", "negative decimal");
+    require(text != wholeDecimal && text != 2 && wholeDecimal != 2, "key types must be distinct");
+    require(parseKey(" x ", KeyType::Text) != parseKey("x", KeyType::Text), "string whitespace");
+    require(parseKey("X", KeyType::Text) != parseKey("x", KeyType::Text), "string case");
+    for (const char* invalid : {"", "+", ".", "1,2.3", "12x", "nan", "inf"}) {
+        requireError([invalid] { parseKey(invalid, KeyType::Decimal); }, "invalid decimal accepted");
+    }
+    requireError([] { parseKey("", KeyType::Text); }, "empty string accepted");
+
+    HashTable table(5);
+    for (const Key& key : {Key(2), decimal, text}) {
+        require(table.execute(Operation::Insert, key).result == OperationResult::Inserted, "typed insertion");
+    }
+    const auto duplicate = table.execute(Operation::Insert, sameDecimal);
+    require(duplicate.result == OperationResult::Duplicate && duplicate.steps.back().snapshot.size() == 5,
+        "a duplicate triggered expansion");
+    const auto growth = table.execute(Operation::Insert, russian);
+    require(growth.steps.front().snapshot.size() == 5 && growth.steps.back().snapshot.size() == 10,
+        "expected old and new capacities in one trace");
+    require(std::any_of(growth.steps.begin(), growth.steps.end(), [](const DemoStep& step) {
+        return step.explanation.find(u8"Перехеширование") == 0;
+    }), "no rehashing explanation");
+    const auto moved = table.execute(Operation::Search, russian);
+    require(moved.result == OperationResult::Found
+        && growth.steps.back().highlight.bucket == moved.steps[1].highlight.bucket, "new key in wrong bucket");
+    for (const Key& key : {wholeDecimal, Key(7), Key(-3), Key(INT_MIN)}) {
+        table.execute(Operation::Insert, key);
+    }
+    for (const Key& key : {Key(2), sameDecimal, text, wholeDecimal, russian, Key(7), Key(-3), Key(INT_MIN)}) {
+        const auto search = table.execute(Operation::Search, key);
+        require(search.result == OperationResult::Found && search.steps.back().snapshot.size() == 20,
+            "key lost after repeated growth");
+    }
+    for (const Key& key : {text, wholeDecimal, sameDecimal}) {
+        require(table.execute(Operation::Remove, key).result == OperationResult::Removed, "typed removal");
+    }
+    require(table.execute(Operation::Search, 2).result == OperationResult::Found, "removed integer of same value");
+    require(table.execute(Operation::Search, decimal).result == OperationResult::NotFound, "decimal not removed");
 }
 
 void testInputAndTheory()
@@ -189,11 +238,7 @@ void testBank(const std::string& plaintext, const std::string& baseline)
     requireError([&] { decryptBank(damaged, "test-password"); }, "damaged bank accepted");
     requireError([] { decryptBank("BANK1\n?", "password"); }, "invalid Base64 accepted");
 
-    std::string oldPlaintext = decryptBank(baseline, sampleBankPassword);
-    std::string expected = plaintext;
-    oldPlaintext.erase(std::remove(oldPlaintext.begin(), oldPlaintext.end(), '\r'), oldPlaintext.end());
-    expected.erase(std::remove(expected.begin(), expected.end(), '\r'), expected.end());
-    require(oldPlaintext == expected, "baseline BANK1");
+    testQuiz(decryptBank(baseline, sampleBankPassword));
     damaged = baseline;
     damaged.insert(5, "\r");
     require(parseQuestions(decryptBank(damaged, sampleBankPassword)).size() == 12, "BANK1 CRLF");
@@ -225,6 +270,7 @@ int wmain(int argc, wchar_t** argv)
     try {
         const std::string plaintext = readFixture(argv[1]);
         testHashTable();
+        testTypedKeysAndGrowth();
         testDemo();
         testInputAndTheory();
         testParser();
