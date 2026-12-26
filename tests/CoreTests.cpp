@@ -240,7 +240,9 @@ void testBank(const std::string& plaintext, const std::string& baseline)
 
     testQuiz(decryptBank(baseline, sampleBankPassword));
     damaged = baseline;
-    damaged.insert(5, "\r");
+    if (damaged.compare(5, 1, "\n") == 0) {
+        damaged.insert(5, "\r");
+    }
     require(parseQuestions(decryptBank(damaged, sampleBankPassword)).size() == 12, "BANK1 CRLF");
 }
 
