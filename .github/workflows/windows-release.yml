@@ -1,0 +1,46 @@
+name: Publish Windows installer
+on:
+  push:
+    branches: [refactor/student-friendly]
+    paths: [.github/workflows/windows-release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build Windows packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
+          $signature = Get-AuthenticodeSignature $setup
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Pyrsys') {
+            throw 'Invalid Inno Setup signature'
+          }
+          $inno = Join-Path $env:RUNNER_TEMP 'Inno Setup'
+          $install = Start-Process $setup -ArgumentList "/VERYSILENT /CURRENTUSER /NORESTART /DIR=`"$inno`"" -Wait -PassThru
+          if ($install.ExitCode) { throw "Inno Setup exit code $($install.ExitCode)" }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC not installed' }
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          pwsh -NoProfile -File installer\build-installer.ps1 -Iscc "$inno\ISCC.exe"
+          "@ | Set-Content build-release.cmd -Encoding ascii
+          & .\build-release.cmd
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Publish version 1.0.0
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.0 build-installer/dist/Setup.exe build-installer/dist/HashTableCourse-1.0.0-win64.zip --target $env:GITHUB_SHA --title 'HashTableCourse 1.0.0' --notes-file docs/installer.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
